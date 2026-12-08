@@ -41,6 +41,7 @@ active_chains = {}
 # ----------------- Pydantic Models -----------------
 class URLRequest(BaseModel):
     url: str
+    transcript: str | None = None
 
 class ChatRequest(BaseModel):
     url: str
@@ -74,12 +75,22 @@ async def create_knowledge_base(request: URLRequest):
         docs_list = []
         if "youtube.com" in url or "youtu.be" in url:
             video_id = extract_video_id(url)
+        
             if not video_id:
                 raise HTTPException(status_code=400, detail="Could not extract YouTube video ID.")
-            
-            # The function call below is correct. The error is environmental.
-            transcript = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
-            text = " ".join([entry['text'] for entry in transcript])
+        
+            if request.transcript:
+                text = request.transcript
+            else:
+                try:
+                    transcript_data = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
+                    text = " ".join([entry["text"] for entry in transcript_data])
+                except Exception:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Transcript unavailable on server. Please provide transcript from local extraction."
+                    )
+        
             docs_list = [Document(page_content=text, metadata={"source": url})]
         else:
             loader = UnstructuredURLLoader(urls=[url], ssl_verify=False, headers={"User-Agent": "Mozilla/5.0"})
