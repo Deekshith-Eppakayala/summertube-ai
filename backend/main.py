@@ -78,7 +78,7 @@ async def create_knowledge_base(request: URLRequest):
                 raise HTTPException(status_code=400, detail="Could not extract YouTube video ID.")
             
             # The function call below is correct. The error is environmental.
-            transcript = YouTubeTranscriptApi.get_transcript(video_id)
+            transcript = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
             text = " ".join([entry['text'] for entry in transcript])
             docs_list = [Document(page_content=text, metadata={"source": url})]
         else:
