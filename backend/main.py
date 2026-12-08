@@ -14,6 +14,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import SentenceTransformerEmbeddings
 from langchain_classic.chains import RetrievalQA
+from langchain_huggingface import HuggingFaceEmbeddings
 
 # ----------------- App Initialization -----------------
 app = FastAPI()
@@ -61,9 +62,13 @@ def extract_video_id(url: str):
     
 @lru_cache(maxsize=1)
 def get_embeddings():
-    return SentenceTransformerEmbeddings(
-        model_name="all-MiniLM-L6-v2"
+    print("Loading embedding model...", flush=True)
+    embeddings = HuggingFaceEmbeddings(
+        model_name="sentence-transformers/all-MiniLM-L6-v2",
+        model_kwargs={"device": "cpu"}
     )
+    print("Embedding model loaded successfully!", flush=True)
+    return embeddings
 
 # ----------------- API Endpoints -----------------
 
