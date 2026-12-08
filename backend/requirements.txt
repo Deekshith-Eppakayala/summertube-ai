@@ -8,3 +8,5 @@ youtube-transcript-api
 faiss-cpu
 sentence-transformers
 python-dotenv
+langchain-classic
+langchain-text-splitters
