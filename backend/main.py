@@ -6,12 +6,12 @@ from pydantic import BaseModel
 # from langchain.prompts import PromptTemplate # Not used, can be removed
 from langchain_groq import ChatGroq
 from langchain_community.document_loaders import UnstructuredURLLoader
-from langchain.docstore.document import Document
+from langchain_core.documents import Document
 from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound, VideoUnavailable
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import SentenceTransformerEmbeddings
-from langchain.chains import RetrievalQA
+from langchain_classic.chains import RetrievalQA
 
 # ----------------- App Initialization -----------------
 app = FastAPI()
