@@ -52,6 +52,7 @@ active_chains = {}
 
 class URLRequest(BaseModel):
     url: str
+    transcript: str | None = None
 
 
 class ChatRequest(BaseModel):
