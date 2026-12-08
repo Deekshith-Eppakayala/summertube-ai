@@ -104,21 +104,25 @@ async def create_knowledge_base(request: URLRequest):
         docs_list = []
 
         if "youtube.com" in url or "youtu.be" in url:
-
+        
             video_id = extract_video_id(url)
-
+        
             if not video_id:
                 raise HTTPException(
                     status_code=400,
                     detail="Could not extract YouTube video ID."
                 )
-
-            transcript = YouTubeTranscriptApi.get_transcript(video_id)
-
-            text = " ".join(
-                [entry['text'] for entry in transcript]
-            )
-
+        
+            if request.transcript:
+                text = request.transcript
+        
+            else:
+                transcript = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
+        
+                text = " ".join(
+                    [entry['text'] for entry in transcript]
+                )
+        
             docs_list = [
                 Document(
                     page_content=text,
