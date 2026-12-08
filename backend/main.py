@@ -90,7 +90,7 @@ async def create_knowledge_base(request: URLRequest):
                         status_code=400,
                         detail="Transcript unavailable on server. Please provide transcript from local extraction."
                     )
-        
+            
             docs_list = [Document(page_content=text, metadata={"source": url})]
         else:
             loader = UnstructuredURLLoader(urls=[url], ssl_verify=False, headers={"User-Agent": "Mozilla/5.0"})
