@@ -1,8 +1,13 @@
-
 fastapi
 uvicorn[standard]
+langchain
 langchain-groq
 langchain-community
-unstructured
+unstructured[local-inference]
 youtube-transcript-api==1.1.0
+faiss-cpu
+sentence-transformers
 python-dotenv
+langchain-classic
+langchain-text-splitters
+langchain-huggingface
