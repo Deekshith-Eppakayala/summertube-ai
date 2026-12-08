@@ -10,3 +10,4 @@ sentence-transformers
 python-dotenv
 langchain-classic
 langchain-text-splitters
+langchain-huggingface
