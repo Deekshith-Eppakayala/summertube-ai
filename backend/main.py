@@ -1,4 +1,6 @@
 import os
+import time
+from functools import lru_cache
 import urllib.parse
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -56,85 +58,168 @@ def extract_video_id(url: str):
         query = urllib.parse.parse_qs(parsed.query)
         return query.get("v", [None])[0]
     return None
+    
+@lru_cache(maxsize=1)
+def get_embeddings():
+    return SentenceTransformerEmbeddings(
+        model_name="all-MiniLM-L6-v2"
+    )
 
 # ----------------- API Endpoints -----------------
+
 @app.post("/create-knowledge-base")
-async def create_knowledge_base(request: URLRequest):
+def create_knowledge_base(request: URLRequest):
     url = request.url
+
     if not url:
-        raise HTTPException(status_code=400, detail="URL is required.")
+        raise HTTPException(
+            status_code=400,
+            detail="URL is required."
+        )
 
     if url in knowledge_bases:
         active_chains[url] = knowledge_bases[url]
-        return {"message": f"Knowledge base for '{url}' loaded from history."}
+        return {
+            "message": f"Knowledge base for '{url}' loaded from history."
+        }
 
     try:
-        # llm = ChatGroq(model="llama3-8b-8192", groq_api_key=GROQ_API_KEY)
-        llm = ChatGroq(model="llama-3.1-8b-instant", groq_api_key=GROQ_API_KEY)
+        print("Starting knowledge base creation...", flush=True)
 
-        docs_list = []
+        # Initialize Groq
+        llm = ChatGroq(
+            model="llama-3.1-8b-instant",
+            groq_api_key=GROQ_API_KEY,
+            temperature=0,
+            max_tokens=700,
+            timeout=90,
+            max_retries=1
+        )
+
+        # Extract content
         if "youtube.com" in url or "youtu.be" in url:
             video_id = extract_video_id(url)
-        
+
             if not video_id:
-                raise HTTPException(status_code=400, detail="Could not extract YouTube video ID.")
-        
+                raise HTTPException(
+                    status_code=400,
+                    detail="Could not extract YouTube video ID."
+                )
+
             if request.transcript:
-                text = request.transcript
+                text = request.transcript.strip()
             else:
                 try:
-                    transcript_data = YouTubeTranscriptApi().fetch(video_id).to_raw_data()
-                    text = " ".join([entry["text"] for entry in transcript_data])
-                except Exception:
+                    transcript_data = (
+                        YouTubeTranscriptApi()
+                        .fetch(video_id)
+                        .to_raw_data()
+                    )
+                    text = " ".join(
+                        entry["text"] for entry in transcript_data
+                    )
+                except Exception as e:
                     raise HTTPException(
                         status_code=400,
-                        detail="Transcript unavailable on server. Please provide transcript from local extraction."
+                        detail=f"Transcript unavailable: {e}"
                     )
-            
-            docs_list = [Document(page_content=text, metadata={"source": url})]
+
         else:
-            loader = UnstructuredURLLoader(urls=[url], ssl_verify=False, headers={"User-Agent": "Mozilla/5.0"})
-            docs_list = loader.load()
+            loader = UnstructuredURLLoader(
+                urls=[url],
+                ssl_verify=False,
+                headers={"User-Agent": "Mozilla/5.0"}
+            )
+            docs = loader.load()
+            text = " ".join(doc.page_content for doc in docs)
 
-        if not docs_list:
-            raise ValueError("Failed to load any content from the URL.")
+        if not text.strip():
+            raise ValueError("No content extracted from the URL.")
 
-        text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
+        # Limit content to control free-instance memory and processing time
+        text = text[:30000]
+
+        print("Content extracted. Creating documents...", flush=True)
+
+        docs_list = [
+            Document(
+                page_content=text,
+                metadata={"source": url}
+            )
+        ]
+
+        # Split text
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=1000,
+            chunk_overlap=150
+        )
+
         split_docs = text_splitter.split_documents(docs_list)
-        
-        embeddings = SentenceTransformerEmbeddings(model_name="all-MiniLM-L6-v2")
-        vectorstore = FAISS.from_documents(split_docs, embeddings)
 
+        print(
+            f"Created {len(split_docs)} chunks. Loading embeddings...",
+            flush=True
+        )
+
+        # Reuse cached embedding model
+        embeddings = get_embeddings()
+
+        print("Creating FAISS vector database...", flush=True)
+
+        vectorstore = FAISS.from_documents(
+            split_docs,
+            embeddings
+        )
+
+        print("FAISS database created.", flush=True)
+
+        # Create retrieval chain
         new_chain = RetrievalQA.from_chain_type(
             llm=llm,
             chain_type="stuff",
-            retriever=vectorstore.as_retriever()
+            retriever=vectorstore.as_retriever(
+                search_kwargs={"k": 3}
+            )
         )
 
-        # ----------------- Generate 500-word Summary -----------------
-        # Limit the text for the summary prompt to a reasonable size to save tokens/time
-        combined_text = " ".join([doc.page_content for doc in split_docs[:10]]) 
+        print("Generating summary with Groq...", flush=True)
+
+        # Limit summary input to reduce API processing time
+        combined_text = text[:8000]
+
         summary_prompt = (
-            "Please provide a clear and concise summary of the following content in approximately 500 words:\n\n"
+            "Summarize the following content clearly and accurately. "
+            "Use headings and bullet points where appropriate. "
+            "Aim for approximately 300-500 words. "
+            "Do not invent information.\n\n"
             f"{combined_text}"
         )
-        summary_response = llm.invoke(summary_prompt)
-        summary_text = summary_response.content if hasattr(summary_response, 'content') else summary_response
 
-        # ----------------- Save Chain -----------------
+        summary_response = llm.invoke(summary_prompt)
+
+        summary_text = summary_response.content
+
+        # Save knowledge base
         knowledge_bases[url] = new_chain
         active_chains[url] = new_chain
+
+        print("Knowledge base created successfully!", flush=True)
 
         return {
             "message": f"New knowledge base created for '{url}'.",
             "summary": summary_text.strip()
         }
 
-    except (TranscriptsDisabled, NoTranscriptFound, VideoUnavailable):
-        raise HTTPException(status_code=400, detail="YouTube transcript is disabled or unavailable for this video.")
+    except HTTPException:
+        raise
+
     except Exception as e:
-        # NOTE: This is the catch block where your error is being logged.
-        raise HTTPException(status_code=500, detail=f"An error occurred: {e}")
+        print(f"BACKEND ERROR: {str(e)}", flush=True)
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"An error occurred: {str(e)}"
+        )
 
 @app.post("/chat")
 async def chat_with_knowledge_base(request: ChatRequest):
